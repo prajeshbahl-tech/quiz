@@ -289,6 +289,7 @@ const DAYS = [
 ];
 const HOSTS = { rashmi: 'Rashmi Raja', seema: 'Seema Laddha', neeraj: 'Dr. Neeraj Dangi', anil: 'Anil Jadwani', prajesh: 'Prajesh Bhal' };
 const GAME = 'Chocolate Boss', ORG = 'Union of Educationist of Pros', LIMIT = 40, FREE = 10;
+ const API_URL = 'https://script.google.com/macros/s/AKfycbyPHbnsgvfuzA1VJYM7tBz5tUAg2zYo5F44k_sAf9WskEejggCKw_xD3T3sQQD2LIKp/exec';
 const PIECES = { 1: 6, 2: 4, 3: 2 }, PLACE = { 1: '1st', 2: '2nd', 3: '3rd' };
 const $ = s => document.querySelector(s), photo = id => document.getElementById('img-' + id).src;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -306,7 +307,91 @@ const moveOf = (day, pick) => pick < 0 ? -15 : DAYS[day].options[pick].move;
 const total = p => p.reduce((t, x, i) => t + xpOf(i, x.o, x.s), 0);
 const worth = p => p.reduce((t, x, i) => t + moveOf(i, x.o), 100);
 
+ 
+/************************************************
+ * SAVE CHOCOLATE BOSS RESULTS TO GOOGLE SHEETS
+ ************************************************/
+
+function saveResultToGoogleSheets() {
+
+  const msg = message();
+
+  const codeMatch = msg.match(/Code:\s*(cb1[a-z2-7]+)/i);
+
+  if (!codeMatch) {
+    console.error('Score code not found.');
+    return;
+  }
+
+  const code = codeMatch[1];
+
+  // Prevent repeated submissions on page refresh.
+  const submissionKey = 'chocolate-boss-submitted-' + code;
+
+  if (localStorage.getItem(submissionKey)) {
+    console.log('This result was already submitted.');
+    return;
+  }
+
+  const params = new URLSearchParams({
+    action: 'submit',
+    callback: 'chocolateBossCallback',
+    name: S.name,
+    roll: S.roll || '',
+    xp: String(total(S.picks)),
+    value: String(worth(S.picks)),
+    time: String(
+      S.picks.reduce((sum, p) => sum + p.s, 0)
+    ),
+    code: code
+  });
+
+  const script = document.createElement('script');
+
+  window.chocolateBossCallback = function(response) {
+
+    if (response && response.success) {
+
+      localStorage.setItem(submissionKey, 'yes');
+
+      console.log(
+        'Google Sheets submission successful:',
+        response.message
+      );
+
+    } else {
+
+      console.error(
+        'Submission failed:',
+        response?.message || 'Unknown error'
+      );
+
+    }
+
+    script.remove();
+
+    delete window.chocolateBossCallback;
+
+  };
+
+  script.onerror = function() {
+
+    console.error('Could not connect to Google Sheets.');
+
+    script.remove();
+
+    delete window.chocolateBossCallback;
+
+  };
+
+  script.src = API_URL + '?' + params.toString();
+
+  document.body.appendChild(script);
+
+}
+
 /* ---------- State ---------- */
+ 
 const blank = { screen: 'start', name: '', roll: '', day: 0, picks: [], order: [], t0: 0, done: 0, paste: '' };
 let S = { ...blank }, frame = 0, keys = null;
 const SLOT = 'chocolate-boss';
@@ -392,6 +477,8 @@ function outcome(i) {
 }
 function end() {
   const v = worth(S.picks), xp = total(S.picks), msg = message(), certBox = h('div', {}, h('p', { class: 'hint' }, 'Drawing your certificate'));
+ // Automatically save completed game to Google Sheets
+saveResultToGoogleSheets();
   const head = v >= 170 ? 'The board wants your autograph' : v >= 130 ? 'The board is smiling' : v >= 90 ? 'The board has questions' : 'The board has changed the locks';
   const copy = h('button', { class: 'btn alt', onclick: async () => { const box = $('#sharebox'); try { await navigator.clipboard.writeText(msg); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy my score'; }, 2500); } catch (e) { box.hidden = false; box.focus(); box.select(); } } }, 'Copy my score');
   setTimeout(async () => certBox.replaceChildren(...await certNodes({ name: S.name, xp, value: v, id: idOf(S), time: S.done })));
